@@ -1,0 +1,28 @@
+# Local database & imported personal data
+data/
+*.db
+*.db-shm
+*.db-wal
+*.csv
+
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# Dependencies & logs
+node_modules/
+*.log
+npm-debug.log*
+
+# Legacy single-file prototype & AI tooling artifacts
+/Index.html
+.agents/
+.claude/
+.taste-skill/
+skills-lock.json
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

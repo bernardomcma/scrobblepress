@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScrobblePress — Histórico &amp; Análise Musical do Last.fm</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,800;1,9..144,600&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-overlay-card">
+      <p class="eyebrow">Solte para importar</p>
+      <h2>Atualizar histórico CSV</h2>
+      <p>O arquivo será processado e salvo no banco local SQLite.</p>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-meta">
+          <p class="eyebrow">Seu replay pessoal</p>
+          <span id="dataset-pill" class="dataset-pill">Carregando base local…</span>
+          <span id="now-playing-pill" class="now-playing-pill" hidden><i class="pulse-dot"></i><span id="now-playing-text"></span></span>
+        </div>
+        <h1>Histórico<span>.</span><br>musical</h1>
+        <p class="subtitle">Explore audições, hábitos de escuta, marcos e descobertas em tempo real.</p>
+      </div>
+
+      <div class="header-actions">
+        <button id="theme-toggle" class="btn btn-ghost" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+          <span id="theme-icon">☾</span> <span id="theme-label">Noite</span>
+        </button>
+        <button id="overrides-btn" class="btn btn-ghost" type="button">
+          Regras de Álbum <span id="overrides-count" class="pill-count">0</span>
+        </button>
+        <div class="export-group">
+          <button id="export-csv-btn" class="btn btn-ghost" type="button" title="Exportar recorte atual em CSV">Exportar CSV</button>
+          <button id="export-json-btn" class="btn btn-ghost" type="button" title="Exportar recorte atual em JSON">JSON</button>
+        </div>
+        <label class="btn btn-ghost file-label">
+          Importar CSV
+          <input id="file-input" type="file" accept=".csv,text/csv">
+        </label>
+        <button id="lastfm-btn" class="btn btn-primary" type="button">
+          Sincronizar Last.fm
+        </button>
+      </div>
+    </header>
+
+    <section class="command-bar" aria-label="Filtros globais">
+      <div class="command-row">
+        <div class="search-wrap">
+          <label for="query">Pesquisar</label>
+          <div class="search-field">
+            <input id="query" type="search" placeholder="Buscar artista, álbum ou faixa…" autocomplete="off">
+            <kbd class="kbd-hint" title="Atalho: pressione /">/</kbd>
+          </div>
+        </div>
+
+        <div class="date-wrap">
+          <label for="from">De</label>
+          <input id="from" type="date">
+        </div>
+
+        <div class="date-wrap">
+          <label for="to">Até</label>
+          <input id="to" type="date">
+        </div>
+
+        <div class="command-actions">
+          <button id="clear-filters" class="btn btn-dark-outline" type="button">Limpar</button>
+        </div>
+      </div>
+
+      <div class="presets-row">
+        <div class="preset-group" id="period-presets" role="group" aria-label="Atalhos de período">
+          <button class="preset-btn active" data-preset="all" type="button">Tudo</button>
+          <button class="preset-btn" data-preset="30d" type="button">30 dias</button>
+          <button class="preset-btn" data-preset="90d" type="button">90 dias</button>
+        </div>
+        <div class="preset-group" id="year-presets" role="group" aria-label="Filtrar por ano"></div>
+      </div>
+
+      <div id="active-chips" class="active-chips" hidden></div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Visualizações">
+      <button class="tab-btn active" data-tab="overview" role="tab" aria-selected="true" type="button">Visão Geral</button>
+      <button class="tab-btn" data-tab="habits" role="tab" aria-selected="false" type="button">Hábitos</button>
+      <button class="tab-btn" data-tab="insights" role="tab" aria-selected="false" type="button">Descobertas</button>
+      <button class="tab-btn" data-tab="history" role="tab" aria-selected="false" type="button">Histórico</button>
+      <span id="loading-indicator" class="loading-pill" hidden>Atualizando…</span>
+    </nav>
+
+    <section id="empty-onboarding" class="card onboarding-card" hidden>
+      <div>
+        <p class="section-kicker">Primeiros passos</p>
+        <h2>Bem-vindo ao ScrobblePress</h2>
+        <p class="subtitle">Conecte sua conta do Last.fm para puxar seu histórico pela API ou importe um arquivo CSV exportado (ou arraste o arquivo para cá).</p>
+      </div>
+      <div class="onboarding-actions">
+        <button id="onboard-lastfm" class="btn btn-primary" type="button">Conectar conta Last.fm</button>
+        <button id="onboard-csv" class="btn btn-ghost" type="button">Importar CSV</button>
+      </div>
+    </section>
+
+    <!-- TAB 1: VISÃO GERAL -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="stats-grid">
+        <article class="card stat-card">
+          <small>Audições</small>
+          <b id="kpi-plays">—</b>
+          <span id="kpi-plays-sub" class="stat-sub">—</span>
+        </article>
+        <article class="card stat-card">
+          <small>Artistas únicos</small>
+          <b id="kpi-artists">—</b>
+          <span id="kpi-artists-sub" class="stat-sub">—</span>
+        </article>
+        <article class="card stat-card">
+          <small>Álbuns únicos</small>
+          <b id="kpi-albums">—</b>
+          <span id="kpi-albums-sub" class="stat-sub">—</span>
+        </article>
+        <article class="card stat-card">
+          <small>Faixas únicas</small>
+          <b id="kpi-tracks">—</b>
+          <span id="kpi-tracks-sub" class="stat-sub">—</span>
+        </article>
+        <article class="card stat-card">
+          <small>Horas estimadas</small>
+          <b id="kpi-hours">—</b>
+          <span id="kpi-hours-sub" class="stat-sub">~3,3 min / faixa</span>
+        </article>
+        <article class="card stat-card">
+          <small>Maior sequência</small>
+          <b id="kpi-streak">—</b>
+          <span id="kpi-streak-sub" class="stat-sub">—</span>
+        </article>
+      </div>
+
+      <article class="card timeline-card">
+        <div class="card-head">
+          <div>
+            <p class="section-kicker">Evolução temporal</p>
+            <h2>Ritmo de audições</h2>
+          </div>
+          <div class="segmented" id="granularity-control" role="group" aria-label="Granularidade da linha do tempo">
+            <button class="seg-btn active" data-granularity="auto" type="button">Auto</button>
+            <button class="seg-btn" data-granularity="month" type="button">Mês</button>
+            <button class="seg-btn" data-granularity="week" type="button">Semana</button>
+            <button class="seg-btn" data-granularity="day" type="button">Dia</button>
+          </div>
+        </div>
+        <div id="timeline-chart" class="timeline-chart"></div>
+        <p class="chart-hint">Passe o mouse para detalhes · Clique em uma barra para filtrar o período</p>
+      </article>
+
+      <div class="rankings-header">
+        <div>
+          <p class="section-kicker">Destaques do recorte</p>
+          <h2>Rankings mais ouvidos</h2>
+        </div>
+        <div class="segmented" id="limit-control" role="group" aria-label="Quantidade no ranking">
+          <button class="seg-btn active" data-limit="10" type="button">Top 10</button>
+          <button class="seg-btn" data-limit="20" type="button">Top 20</button>
+        </div>
+      </div>
+
+      <div class="rankings-grid">
+        <article class="card">
+          <p class="section-kicker">Artistas</p>
+          <h3>Mais ouvidos</h3>
+          <div id="rank-artists" class="ranking-list"></div>
+        </article>
+        <article class="card">
+          <p class="section-kicker">Álbuns</p>
+          <h3>Mais ouvidos</h3>
+          <div id="rank-albums" class="ranking-list"></div>
+        </article>
+        <article class="card">
+          <p class="section-kicker">Faixas</p>
+          <h3>Mais ouvidas</h3>
+          <div id="rank-tracks" class="ranking-list"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 2: HÁBITOS -->
+    <section id="tab-habits" class="tab-panel" hidden>
+      <article class="card heatmap-card">
+        <div class="card-head">
+          <div>
+            <p class="section-kicker">Consistência diária</p>
+            <h2>Calendário de audições</h2>
+          </div>
+          <div class="heatmap-controls">
+            <label class="inline-label" for="heatmap-year">Ano</label>
+            <select id="heatmap-year" class="select-input"></select>
+          </div>
+        </div>
+        <div id="heatmap-container" class="heatmap-container"></div>
+        <div class="heatmap-footer">
+          <span class="chart-hint">Clique em qualquer dia ativo para filtrar o painel</span>
+          <div class="heatmap-legend">
+            <span>Menos</span>
+            <i class="hm-cell hm-0"></i>
+            <i class="hm-cell hm-1"></i>
+            <i class="hm-cell hm-2"></i>
+            <i class="hm-cell hm-3"></i>
+            <i class="hm-cell hm-4"></i>
+            <span>Mais</span>
+          </div>
+        </div>
+      </article>
+
+      <div class="habits-grid">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <p class="section-kicker">Ciclo diário</p>
+              <h2>Relógio 24h</h2>
+            </div>
+            <span class="chart-hint">Clique numa hora para filtrar</span>
+          </div>
+          <div id="hours-chart" class="hours-chart"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <p class="section-kicker">Semana</p>
+              <h2>Ritmo semanal</h2>
+            </div>
+            <span class="chart-hint">Clique num dia para filtrar</span>
+          </div>
+          <div id="weekdays-chart" class="weekdays-chart"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 3: DESCOBERTAS -->
+    <section id="tab-insights" class="tab-panel" hidden>
+      <div class="insights-top-grid">
+        <article class="card">
+          <p class="section-kicker">Diversidade musical</p>
+          <h2>Perfil de escuta</h2>
+          <div id="diversity-panel" class="diversity-panel"></div>
+        </article>
+
+        <article class="card">
+          <p class="section-kicker">Expansão de catálogo</p>
+          <h2>Novos artistas por ano</h2>
+          <div id="discoveries-chart" class="discoveries-chart"></div>
+        </article>
+      </div>
+
+      <div class="insights-bottom-grid">
+        <article class="card">
+          <p class="section-kicker">Picos intensos</p>
+          <h2>Dias de maratona</h2>
+          <div id="binge-days" class="binge-list"></div>
+        </article>
+
+        <article class="card">
+          <p class="section-kicker">Memória musical</p>
+          <h2 id="onthisday-title">Neste dia</h2>
+          <div id="onthisday-list" class="onthisday-list"></div>
+        </article>
+      </div>
+
+      <article class="card milestones-card">
+        <p class="section-kicker">Linha histórica</p>
+        <h2>Marcos da jornada</h2>
+        <div id="milestones-list" class="milestones-grid"></div>
+      </article>
+    </section>
+
+    <!-- TAB 4: HISTÓRICO -->
+    <section id="tab-history" class="tab-panel" hidden>
+      <article class="card table-card">
+        <div class="table-head">
+          <div>
+            <p class="section-kicker">Registro completo</p>
+            <h2>Histórico de audições</h2>
+          </div>
+          <div class="table-controls">
+            <span id="history-count" class="subtitle">0 resultados</span>
+            <label class="inline-label" for="page-size">Por página</label>
+            <select id="page-size" class="select-input">
+              <option value="25">25</option>
+              <option value="50" selected>50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th><button class="sort-btn active" data-sort="uts" type="button">Data <span class="sort-arrow">↓</span></button></th>
+                <th><button class="sort-btn" data-sort="artist" type="button">Artista <span class="sort-arrow"></span></button></th>
+                <th><button class="sort-btn" data-sort="track" type="button">Faixa <span class="sort-arrow"></span></button></th>
+                <th class="hide-small"><button class="sort-btn" data-sort="album" type="button">Álbum <span class="sort-arrow"></span></button></th>
+              </tr>
+            </thead>
+            <tbody id="history-rows"></tbody>
+          </table>
+          <div id="history-empty" class="empty" hidden>Nenhuma audição encontrada para os filtros atuais.</div>
+        </div>
+
+        <div class="pagination">
+          <button id="prev-page" class="btn btn-ghost" type="button">← Anterior</button>
+          <span id="page-info" class="page-info">Página 1 de 1</span>
+          <button id="next-page" class="btn btn-ghost" type="button">Próxima →</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- ENTITY DEEP-DIVE DRAWER -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="entity-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+    <div class="drawer-header">
+      <div>
+        <p id="drawer-kicker" class="section-kicker">Detalhes</p>
+        <h2 id="drawer-title">—</h2>
+      </div>
+      <button id="drawer-close" class="btn btn-ghost icon-btn" type="button" aria-label="Fechar painel">✕</button>
+    </div>
+    <div class="drawer-actions">
+      <button id="drawer-filter-btn" class="btn btn-primary" type="button">Filtrar dashboard por este item</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- ALBUM OVERRIDES MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <div>
+          <p class="section-kicker">Enriquecimento automático</p>
+          <h2 id="modal-title">Regras de identificação de álbum</h2>
+        </div>
+        <button id="modal-close" class="btn btn-ghost icon-btn" type="button" aria-label="Fechar modal">✕</button>
+      </div>
+      <p class="subtitle">Faixas sem álbum no CSV que contenham o trecho informado recebem o álbum automaticamente.</p>
+
+      <form id="override-form" class="override-form">
+        <div>
+          <label for="override-needle">Trecho no nome da faixa</label>
+          <input id="override-needle" type="text" placeholder="Ex.: fe!n ou nightcrawler" required>
+        </div>
+        <div>
+          <label for="override-album">Álbum correspondente</label>
+          <input id="override-album" type="text" placeholder="Ex.: UTOPIA" required>
+        </div>
+        <button class="btn btn-primary" type="submit">Adicionar regra</button>
+      </form>
+
+      <div id="overrides-list" class="overrides-list"></div>
+    </div>
+  </div>
+
+  <!-- LAST.FM SYNC MODAL -->
+  <div id="lastfm-modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lastfm-modal-title">
+      <div class="modal-head">
+        <div>
+          <p class="section-kicker">API oficial do Last.fm</p>
+          <h2 id="lastfm-modal-title">Sincronizar conta Last.fm</h2>
+        </div>
+        <button id="lastfm-modal-close" class="btn btn-ghost icon-btn" type="button" aria-label="Fechar modal">✕</button>
+      </div>
+      <p class="subtitle">Puxe seus scrobbles direto pelo usuário, sem precisar baixar CSV manualmente.</p>
+
+      <div id="lastfm-profile-box" class="lastfm-profile-box" hidden></div>
+
+      <form id="lastfm-form" class="lastfm-form">
+        <div class="lastfm-fields">
+          <div>
+            <label for="lastfm-username">Usuário do Last.fm</label>
+            <input id="lastfm-username" type="text" placeholder="Ex.: seu_usuario" autocomplete="username" required>
+          </div>
+          <div>
+            <label for="lastfm-apikey">API Key do Last.fm</label>
+            <div class="password-wrap">
+              <input id="lastfm-apikey" type="password" placeholder="Cole sua API Key" autocomplete="off">
+              <button id="lastfm-toggle-key" class="btn btn-ghost key-toggle-btn" type="button">Mostrar</button>
+            </div>
+            <p id="lastfm-key-hint" class="field-hint">
+              Crie gratuitamente em 30s em
+              <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">last.fm/api/account/create</a>
+              (basta preencher "Application name" e copiar a API Key gerada).
+            </p>
+          </div>
+        </div>
+
+        <div class="lastfm-mode-row">
+          <span class="inline-label">Modo de importação</span>
+          <div class="segmented" id="lastfm-mode-control" role="group" aria-label="Modo de sincronização">
+            <button class="seg-btn active" data-sync-mode="incremental" type="button">Atualização rápida (novas)</button>
+            <button class="seg-btn" data-sync-mode="full" type="button">Completa (todo histórico)</button>
+          </div>
+        </div>
+
+        <div class="lastfm-submit-row">
+          <button id="lastfm-sync-start" class="btn btn-primary" type="submit">Sincronizar agora</button>
+          <button id="lastfm-sync-cancel" class="btn btn-ghost" type="button" hidden>Cancelar sincronização</button>
+        </div>
+      </form>
+
+      <div id="lastfm-progress" class="lastfm-progress" hidden>
+        <div class="progress-head">
+          <strong id="lastfm-progress-status">Sincronizando…</strong>
+          <span id="lastfm-progress-pages" class="page-info">0 / 0 páginas</span>
+        </div>
+        <div class="progress-track">
+          <div id="lastfm-progress-fill" class="progress-fill" style="width:0%"></div>
+        </div>
+        <p id="lastfm-progress-counts" class="subtitle"></p>
+        <div id="lastfm-error" class="lastfm-error" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING TOOLTIP -->
+  <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

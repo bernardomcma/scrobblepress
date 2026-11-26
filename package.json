@@ -1,0 +1,23 @@
+{
+  "name": "scrobblepress",
+  "version": "2.0.0",
+  "description": "Dashboard editorial local para analisar seu histórico musical do Last.fm com Node.js e SQLite nativo (zero dependências).",
+  "type": "module",
+  "private": false,
+  "keywords": [
+    "lastfm",
+    "scrobble",
+    "music-analytics",
+    "sqlite",
+    "nodejs",
+    "dashboard"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  }
+}
