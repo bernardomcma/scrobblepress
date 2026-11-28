@@ -21,7 +21,14 @@ import {
   getEntityDetail,
   getScrobbles,
   getExportRows,
+  getReplayCardData,
 } from './src/analytics.js';
+import {
+  resolveArtwork,
+  resolveArtworkBatch,
+  proxyArtworkImage,
+  toProxyUrl,
+} from './src/artwork.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -102,6 +109,7 @@ function extractFilters(searchParams) {
     from: searchParams.get('from') || '',
     to: searchParams.get('to') || '',
     year: searchParams.get('year') || '',
+    month: searchParams.get('month') || '',
     artist: searchParams.get('artist') || '',
     album: searchParams.get('album') || '',
     track: searchParams.get('track') || '',
@@ -166,6 +174,87 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/rankings') {
       const limit = params.get('limit') || '10';
       sendJson(res, 200, getRankings(db, filters, limit));
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/replay-card') {
+      const card = getReplayCardData(db, filters);
+      const refresh = params.get('refresh') === '1';
+      const topArtist = card.artists[0];
+      const topTrack = card.tracks[0];
+      const topAlbum = card.albums[0];
+
+      const [artistRes, trackRes, albumRes] = await Promise.allSettled([
+        topArtist
+          ? resolveArtwork(db, { type: 'artist', artist: topArtist.name, refresh })
+          : Promise.resolve({ url: '', source: 'none' }),
+        topTrack
+          ? resolveArtwork(db, {
+              type: 'track',
+              artist: topTrack.artist,
+              track: topTrack.name,
+              album: topTrack.album,
+              refresh,
+            })
+          : Promise.resolve({ url: '', source: 'none' }),
+        topAlbum
+          ? resolveArtwork(db, {
+              type: 'album',
+              artist: topAlbum.artist,
+              album: topAlbum.name,
+              refresh,
+            })
+          : Promise.resolve({ url: '', source: 'none' }),
+      ]);
+
+      sendJson(res, 200, {
+        ...card,
+        artwork: {
+          artist:
+            artistRes.status === 'fulfilled' ? toProxyUrl(artistRes.value?.url) : '',
+          track:
+            trackRes.status === 'fulfilled' ? toProxyUrl(trackRes.value?.url) : '',
+          album:
+            albumRes.status === 'fulfilled' ? toProxyUrl(albumRes.value?.url) : '',
+        },
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/artwork') {
+      const type = params.get('type') || '';
+      const artist = params.get('artist') || '';
+      const album = params.get('album') || '';
+      const track = params.get('track') || '';
+      const refresh = params.get('refresh') === '1';
+      if (!['artist', 'album', 'track'].includes(type)) {
+        sendError(res, 400, 'Informe "type" (artist|album|track).');
+        return;
+      }
+      const result = await resolveArtwork(db, { type, artist, album, track, refresh });
+      sendJson(res, 200, {
+        url: toProxyUrl(result.url),
+        source: result.source,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/artwork/batch') {
+      const rawBody = await readBody(req, 1024 * 1024);
+      const body = JSON.parse(rawBody || '{}');
+      const results = await resolveArtworkBatch(db, body.items);
+      sendJson(res, 200, { results });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/image-proxy') {
+      const rawUrl = params.get('url') || '';
+      const { buffer, contentType } = await proxyArtworkImage(rawUrl);
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Cache-Control': 'public, max-age=86400',
+      });
+      res.end(buffer);
       return;
     }
 

@@ -48,6 +48,12 @@ export function getMeta(db) {
     .prepare('SELECT DISTINCT year FROM scrobbles WHERE year IS NOT NULL ORDER BY year DESC')
     .all()
     .map((r) => r.year);
+  const months = db
+    .prepare(
+      "SELECT month, COUNT(*) AS count FROM scrobbles WHERE month IS NOT NULL AND month != '' GROUP BY month ORDER BY month DESC"
+    )
+    .all()
+    .map((r) => ({ month: r.month, count: r.count }));
   const { count: overrideCount } = db
     .prepare('SELECT COUNT(*) AS count FROM album_overrides')
     .get();
@@ -65,6 +71,7 @@ export function getMeta(db) {
     minDate: bounds.minDate || null,
     maxDate: bounds.maxDate || null,
     years,
+    months,
     overrideCount: overrideCount || 0,
   };
 }
@@ -198,6 +205,84 @@ export function getRankings(db, filters, limit = 10) {
     }));
 
   return { total, artists, albums, tracks };
+}
+
+export function getReplayCardData(db, filters) {
+  const { whereSql, values } = buildWhereClause(filters);
+  const andPrefix = whereSql ? `${whereSql} AND` : 'WHERE';
+
+  const agg = db
+    .prepare(`
+      SELECT
+        COUNT(*) AS plays,
+        MIN(day) AS minDate,
+        MAX(day) AS maxDate
+      FROM scrobbles
+      ${whereSql}
+    `)
+    .get(...values);
+
+  const plays = agg?.plays || 0;
+  const estimatedMinutes = Math.round(plays * 3.3);
+
+  const artists = db
+    .prepare(`
+      SELECT artist AS name, COUNT(*) AS count
+      FROM scrobbles
+      ${andPrefix} artist != ''
+      GROUP BY artist
+      ORDER BY count DESC, artist ASC
+      LIMIT 3
+    `)
+    .all(...values)
+    .map((r) => ({ name: r.name, count: r.count }));
+
+  const tracks = db
+    .prepare(`
+      SELECT
+        track AS name,
+        artist,
+        MAX(CASE WHEN album != '' THEN album END) AS album,
+        COUNT(*) AS count
+      FROM scrobbles
+      ${andPrefix} track != ''
+      GROUP BY track, artist
+      ORDER BY count DESC, track ASC
+      LIMIT 3
+    `)
+    .all(...values)
+    .map((r) => ({
+      name: r.name,
+      artist: r.artist,
+      album: r.album || '',
+      count: r.count,
+    }));
+
+  const albums = db
+    .prepare(`
+      SELECT album AS name, MAX(artist) AS artist, COUNT(*) AS count
+      FROM scrobbles
+      ${andPrefix} album != ''
+      GROUP BY album
+      ORDER BY count DESC, album ASC
+      LIMIT 3
+    `)
+    .all(...values)
+    .map((r) => ({
+      name: r.name,
+      artist: r.artist || '',
+      count: r.count,
+    }));
+
+  return {
+    plays,
+    estimatedMinutes,
+    minDate: agg?.minDate || null,
+    maxDate: agg?.maxDate || null,
+    artists,
+    tracks,
+    albums,
+  };
 }
 
 export function getTimeline(db, filters, requestedGranularity = 'auto') {

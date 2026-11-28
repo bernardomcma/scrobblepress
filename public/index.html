@@ -34,6 +34,9 @@
         <button id="theme-toggle" class="btn btn-ghost" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema">
           <span id="theme-icon">☾</span> <span id="theme-label">Noite</span>
         </button>
+        <button id="replay-card-btn" class="btn btn-ghost" type="button" title="Gerar imagem compartilhável estilo Replay">
+          Gerar Replay
+        </button>
         <button id="overrides-btn" class="btn btn-ghost" type="button">
           Regras de Álbum <span id="overrides-count" class="pill-count">0</span>
         </button>
@@ -327,9 +330,12 @@
   <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
   <aside id="entity-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
-      <div>
-        <p id="drawer-kicker" class="section-kicker">Detalhes</p>
-        <h2 id="drawer-title">—</h2>
+      <div class="drawer-head-main">
+        <div id="drawer-art" class="drawer-art" hidden></div>
+        <div>
+          <p id="drawer-kicker" class="section-kicker">Detalhes</p>
+          <h2 id="drawer-title">—</h2>
+        </div>
       </div>
       <button id="drawer-close" class="btn btn-ghost icon-btn" type="button" aria-label="Fechar painel">✕</button>
     </div>
@@ -425,6 +431,106 @@
         </div>
         <p id="lastfm-progress-counts" class="subtitle"></p>
         <div id="lastfm-error" class="lastfm-error" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REPLAY SHAREABLE CARD MODAL -->
+  <div id="replay-modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal replay-modal" role="dialog" aria-modal="true" aria-labelledby="replay-modal-title">
+      <div class="modal-head">
+        <div>
+          <p class="section-kicker">Stories 9:16 · 1080×1920</p>
+          <h2 id="replay-modal-title">Gerar imagem Replay</h2>
+        </div>
+        <button id="replay-modal-close" class="btn btn-ghost icon-btn" type="button" aria-label="Fechar modal">✕</button>
+      </div>
+
+      <div class="replay-layout">
+        <div class="replay-controls">
+          <div class="replay-field">
+            <span class="inline-label">Período</span>
+            <div class="segmented" id="replay-scope-control" role="group" aria-label="Tipo de período">
+              <button class="seg-btn active" data-scope="month" type="button">Mês</button>
+              <button class="seg-btn" data-scope="year" type="button">Ano</button>
+              <button class="seg-btn" data-scope="current" type="button">Recorte atual</button>
+            </div>
+          </div>
+
+          <div id="replay-month-wrap" class="replay-field">
+            <label for="replay-month-select">Escolher mês</label>
+            <select id="replay-month-select" class="select-input replay-select"></select>
+          </div>
+
+          <div id="replay-year-wrap" class="replay-field" hidden>
+            <label for="replay-year-select">Escolher ano</label>
+            <select id="replay-year-select" class="select-input replay-select"></select>
+          </div>
+
+          <div class="replay-field">
+            <span class="inline-label">Cor do brilho</span>
+            <div id="replay-theme-swatches" class="color-swatches"></div>
+          </div>
+
+          <div class="replay-field">
+            <span class="inline-label">Métrica exibida</span>
+            <div class="segmented" id="replay-metric-control" role="group" aria-label="Métrica exibida">
+              <button class="seg-btn active" data-metric="minutes" type="button">Minutos</button>
+              <button class="seg-btn" data-metric="plays" type="button">Audições</button>
+            </div>
+          </div>
+
+          <div class="replay-field">
+            <span class="inline-label">Assinatura no topo</span>
+            <div class="segmented" id="replay-brand-control" role="group" aria-label="Marca no topo">
+              <button class="seg-btn active" data-brand="scrobblepress" type="button">ScrobblePress</button>
+              <button class="seg-btn" data-brand="lastfm" type="button">Last.fm</button>
+              <button class="seg-btn" data-brand="user" type="button">@usuário</button>
+            </div>
+            <input id="replay-brand-custom" class="replay-input" type="text" placeholder="@seu_usuario" hidden>
+          </div>
+
+          <div class="replay-field">
+            <div class="replay-field-head">
+              <span class="inline-label">Capas #1 (clique para trocar)</span>
+              <button id="replay-refresh-art" class="btn btn-ghost replay-mini-btn" type="button">Recarregar capas</button>
+            </div>
+            <div class="art-slot-grid">
+              <button class="art-slot-btn" data-art-slot="artist" type="button">
+                <span class="art-slot-thumb">♪</span>
+                <span class="art-slot-meta">
+                  <small>Artista #1</small>
+                  <span class="art-slot-name">—</span>
+                </span>
+              </button>
+              <button class="art-slot-btn" data-art-slot="track" type="button">
+                <span class="art-slot-thumb">♪</span>
+                <span class="art-slot-meta">
+                  <small>Música #1</small>
+                  <span class="art-slot-name">—</span>
+                </span>
+              </button>
+              <button class="art-slot-btn" data-art-slot="album" type="button">
+                <span class="art-slot-thumb">♪</span>
+                <span class="art-slot-meta">
+                  <small>Álbum #1</small>
+                  <span class="art-slot-name">—</span>
+                </span>
+              </button>
+            </div>
+            <input id="replay-art-file" type="file" accept="image/*" hidden>
+          </div>
+
+          <div class="replay-actions">
+            <button id="replay-download-btn" class="btn btn-primary" type="button">Baixar PNG</button>
+            <button id="replay-copy-btn" class="btn btn-ghost" type="button">Copiar imagem</button>
+          </div>
+          <p id="replay-status" class="field-hint"></p>
+        </div>
+
+        <div class="replay-preview-stage">
+          <canvas id="replay-canvas" class="replay-canvas" width="1080" height="1920"></canvas>
+        </div>
       </div>
     </div>
   </div>

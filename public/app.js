@@ -1,3 +1,5 @@
+import { initReplayCard } from './replay-card.js';
+
 const $ = (id) => document.getElementById(id);
 
 const esc = (value) =>
@@ -54,6 +56,8 @@ const state = {
 let searchTimer = null;
 let syncPollTimer = null;
 let activeFetchToken = 0;
+let artworkFetchToken = 0;
+let replayCard = null;
 
 function readUrlState() {
   const params = new URLSearchParams(window.location.search);
@@ -275,6 +279,29 @@ function renderTimeline(data) {
   container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">${gridLines.join('')}${bars.join('')}</svg>`;
 }
 
+function getArtInitials(name) {
+  return (
+    String(name || '')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0] || '')
+      .join('')
+      .toUpperCase() || '♪'
+  );
+}
+
+function buildArtRequestItem(type, item) {
+  const key = `${type}::${item.artist || ''}::${item.name}`;
+  if (type === 'artist') {
+    return { key, type, artist: item.name };
+  }
+  if (type === 'album') {
+    return { key, type, artist: item.artist || '', album: item.name };
+  }
+  return { key, type, artist: item.artist || '', track: item.name };
+}
+
 function renderRankingList(targetId, items, type) {
   const el = $(targetId);
   if (!items || items.length === 0) {
@@ -283,10 +310,13 @@ function renderRankingList(targetId, items, type) {
   }
   const max = items[0].count || 1;
   el.innerHTML = items
-    .map(
-      (item, idx) => `
-      <div class="rank-item" data-entity-type="${type}" data-entity-name="${esc(item.name)}">
+    .map((item, idx) => {
+      const artReq = buildArtRequestItem(type, item);
+      const artistAttr = item.artist ? `data-entity-artist="${esc(item.artist)}"` : '';
+      return `
+      <div class="rank-item" data-entity-type="${type}" data-entity-name="${esc(item.name)}" ${artistAttr}>
         <span class="rank-num">${idx + 1}</span>
+        <span class="rank-art ${type === 'artist' ? 'is-artist' : ''}" data-art-key="${esc(artReq.key)}">${esc(getArtInitials(item.name))}</span>
         <div class="rank-main">
           <div class="rank-title" title="${esc(item.name)}">${esc(item.name)}</div>
           ${item.artist ? `<div class="rank-sub" title="${esc(item.artist)}">${esc(item.artist)}</div>` : ''}
@@ -296,15 +326,57 @@ function renderRankingList(targetId, items, type) {
           ${fmtInt(item.count)}
           <span class="rank-share">${item.share}%</span>
         </div>
-      </div>`
-    )
+      </div>`;
+    })
     .join('');
+}
+
+async function hydrateRankingArtwork(data) {
+  const token = ++artworkFetchToken;
+  const items = [];
+  const seen = new Set();
+
+  for (const [type, list] of [
+    ['artist', data.artists || []],
+    ['album', data.albums || []],
+    ['track', data.tracks || []],
+  ]) {
+    for (const item of list) {
+      const req = buildArtRequestItem(type, item);
+      if (!seen.has(req.key)) {
+        seen.add(req.key);
+        items.push(req);
+      }
+    }
+  }
+
+  if (items.length === 0) return;
+
+  try {
+    const res = await api('/api/artwork/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    });
+    if (token !== artworkFetchToken) return;
+
+    const results = res.results || {};
+    document.querySelectorAll('[data-art-key]').forEach((el) => {
+      const url = results[el.dataset.artKey];
+      if (!url) return;
+      el.style.backgroundImage = `url("${url}")`;
+      el.classList.add('loaded');
+    });
+  } catch {
+    // Keep monogram fallback silently if artwork lookup fails
+  }
 }
 
 function renderRankings(data) {
   renderRankingList('rank-artists', data.artists, 'artist');
   renderRankingList('rank-albums', data.albums, 'album');
   renderRankingList('rank-tracks', data.tracks, 'track');
+  hydrateRankingArtwork(data);
 }
 
 function renderHabits(data) {
@@ -548,16 +620,40 @@ function switchTab(tabName) {
   refreshActiveView();
 }
 
-async function openEntityDrawer(type, name) {
+async function openEntityDrawer(type, name, artistHint = '') {
   if (!name) return;
   state.drawer = { type, name };
   const labels = { artist: 'Artista', album: 'Álbum', track: 'Faixa' };
   $('drawer-kicker').textContent = labels[type] || 'Detalhes';
   $('drawer-title').textContent = name;
+  const drawerArt = $('drawer-art');
+  drawerArt.hidden = true;
+  drawerArt.style.backgroundImage = '';
+  drawerArt.classList.toggle('is-artist', type === 'artist');
   $('drawer-body').innerHTML = '<div class="empty">Carregando detalhes…</div>';
   $('drawer-backdrop').hidden = false;
   $('entity-drawer').classList.add('open');
   $('entity-drawer').setAttribute('aria-hidden', 'false');
+
+  const artParams = new URLSearchParams({ type });
+  if (type === 'artist') {
+    artParams.set('artist', name);
+  } else if (type === 'album') {
+    if (artistHint) artParams.set('artist', artistHint);
+    artParams.set('album', name);
+  } else {
+    if (artistHint) artParams.set('artist', artistHint);
+    artParams.set('track', name);
+  }
+  api(`/api/artwork?${artParams.toString()}`)
+    .then((res) => {
+      if (!state.drawer || state.drawer.type !== type || state.drawer.name !== name) return;
+      if (res.url) {
+        drawerArt.style.backgroundImage = `url("${res.url}")`;
+        drawerArt.hidden = false;
+      }
+    })
+    .catch(() => {});
 
   try {
     const detail = await api(
@@ -978,7 +1074,11 @@ function bindEvents() {
   document.addEventListener('click', (e) => {
     const entityEl = e.target.closest('[data-entity-type]');
     if (entityEl) {
-      openEntityDrawer(entityEl.dataset.entityType, entityEl.dataset.entityName);
+      openEntityDrawer(
+        entityEl.dataset.entityType,
+        entityEl.dataset.entityName,
+        entityEl.dataset.entityArtist || ''
+      );
       return;
     }
 
@@ -1056,6 +1156,7 @@ function bindEvents() {
   });
 
   $('overrides-btn').addEventListener('click', openOverridesModal);
+  $('replay-card-btn').addEventListener('click', () => replayCard?.open());
   $('modal-close').addEventListener('click', closeOverridesModal);
   $('modal-backdrop').addEventListener('click', (e) => {
     if (e.target === $('modal-backdrop')) closeOverridesModal();
@@ -1196,6 +1297,7 @@ function bindEvents() {
       closeDrawer();
       closeOverridesModal();
       closeLastfmModal();
+      replayCard?.close();
       if (typing) document.activeElement.blur();
     } else if (!typing && state.tab === 'history') {
       if (e.key === 'ArrowLeft' && !$('prev-page').disabled) $('prev-page').click();
@@ -1207,6 +1309,11 @@ function bindEvents() {
 async function boot() {
   initTheme();
   readUrlState();
+  replayCard = initReplayCard({
+    api,
+    showToast,
+    getState: () => state,
+  });
   bindEvents();
 
   try {

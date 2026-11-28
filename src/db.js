@@ -60,6 +60,13 @@ export function openDatabase(dbPath) {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS artwork_cache (
+      cache_key TEXT PRIMARY KEY,
+      image_url TEXT NOT NULL,
+      source TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_scrobbles_uts ON scrobbles(uts);
     CREATE INDEX IF NOT EXISTS idx_scrobbles_day ON scrobbles(day);
     CREATE INDEX IF NOT EXISTS idx_scrobbles_month ON scrobbles(month);
@@ -94,6 +101,23 @@ export function setSetting(db, key, value) {
 export function getAllSettings(db) {
   const rows = db.prepare('SELECT key, value FROM settings').all();
   return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+
+export function getArtworkCache(db, cacheKey) {
+  return db
+    .prepare('SELECT cache_key, image_url, source, updated_at FROM artwork_cache WHERE cache_key = ?')
+    .get(cacheKey);
+}
+
+export function setArtworkCache(db, cacheKey, imageUrl, source) {
+  db.prepare(`
+    INSERT INTO artwork_cache (cache_key, image_url, source, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(cache_key) DO UPDATE SET
+      image_url = excluded.image_url,
+      source = excluded.source,
+      updated_at = excluded.updated_at
+  `).run(cacheKey, String(imageUrl || ''), String(source || 'none'), new Date().toISOString());
 }
 
 export function seedOverrides(db) {
@@ -447,6 +471,11 @@ export function buildWhereClause(params = {}) {
       clauses.push('year = ?');
       values.push(yearNum);
     }
+  }
+
+  if (params.month && /^\d{4}-\d{2}$/.test(params.month)) {
+    clauses.push('month = ?');
+    values.push(params.month);
   }
 
   if (params.artist) {
