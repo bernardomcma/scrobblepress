@@ -86,6 +86,12 @@
           <button class="preset-btn" data-preset="90d" type="button">90 dias</button>
         </div>
         <div class="preset-group" id="year-presets" role="group" aria-label="Filtrar por ano"></div>
+        <div class="preset-group music-filter-group" role="group" aria-label="Filtro só música">
+          <button id="music-only-toggle" class="preset-btn active" type="button" title="Oculta automaticamente canais do YouTube, podcasts e anúncios">Só música</button>
+          <button id="music-filter-btn" class="preset-btn" type="button" title="Ver e gerenciar canais/vídeos ocultados">
+            Filtrados <span id="non-music-count" class="pill-count">0</span>
+          </button>
+        </div>
       </div>
 
       <div id="active-chips" class="active-chips" hidden></div>
@@ -341,6 +347,7 @@
     </div>
     <div class="drawer-actions">
       <button id="drawer-filter-btn" class="btn btn-primary" type="button">Filtrar dashboard por este item</button>
+      <button id="drawer-ignore-btn" class="btn btn-ghost" type="button" hidden>Ignorar canal/artista</button>
     </div>
     <div id="drawer-body" class="drawer-body"></div>
   </aside>
@@ -431,6 +438,38 @@
         </div>
         <p id="lastfm-progress-counts" class="subtitle"></p>
         <div id="lastfm-error" class="lastfm-error" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MUSIC-ONLY FILTER MODAL -->
+  <div id="music-filter-modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="music-filter-title">
+      <div class="modal-head">
+        <div>
+          <p class="section-kicker">Limpeza automática do Web Scrobbler</p>
+          <h2 id="music-filter-title">Filtro Só Música</h2>
+        </div>
+        <button id="music-filter-close" class="btn btn-ghost icon-btn" type="button" aria-label="Fechar modal">✕</button>
+      </div>
+      <p id="music-filter-summary" class="subtitle">Carregando canais e vídeos ocultados…</p>
+
+      <form id="music-filter-form" class="music-filter-form">
+        <div>
+          <label for="music-filter-input">Ignorar canal ou artista manualmente</label>
+          <input id="music-filter-input" type="text" placeholder="Ex.: Nome do canal do YouTube" required>
+        </div>
+        <button class="btn btn-primary" type="submit">Ignorar</button>
+      </form>
+
+      <div id="music-filter-allowed-section" class="music-filter-section" hidden>
+        <h4>Restaurados manualmente (sempre exibidos)</h4>
+        <div id="music-filter-allowed-list" class="music-filter-list"></div>
+      </div>
+
+      <div class="music-filter-section">
+        <h4>Canais e vídeos ocultados</h4>
+        <div id="music-filter-hidden-list" class="music-filter-list"></div>
       </div>
     </div>
   </div>

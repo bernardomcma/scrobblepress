@@ -929,7 +929,12 @@ td time {
 }
 .drawer-art.is-artist { border-radius: 50%; }
 .drawer-header h2 { margin-bottom: 10px; font-size: 24px; }
-.drawer-actions { margin-bottom: 18px; }
+.drawer-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
 .drawer-body { display: flex; flex-direction: column; gap: 18px; }
 
 .drawer-kpis {
@@ -1013,6 +1018,92 @@ td time {
   font-size: 13px;
 }
 .override-row code { font: 600 12px/1.2 var(--font-mono); color: var(--hot); }
+
+/* Music-only filter */
+.music-filter-group { margin-left: auto; }
+.music-filter-group .pill-count {
+  margin-left: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+}
+.music-filter-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+  margin: 16px 0 18px;
+}
+.music-filter-form label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.music-filter-form input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.music-filter-section {
+  margin-top: 14px;
+}
+.music-filter-section h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.music-filter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.music-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--surface-alt);
+  border-radius: 9px;
+  font-size: 13px;
+}
+.music-filter-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.music-filter-row-main strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.music-filter-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.reason-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--hot-soft);
+  color: var(--hot);
+  font: 700 10px/1.2 var(--font-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
 
 /* Last.fm Sync Modal */
 .lastfm-profile-box {

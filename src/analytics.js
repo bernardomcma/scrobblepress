@@ -57,6 +57,11 @@ export function getMeta(db) {
   const { count: overrideCount } = db
     .prepare('SELECT COUNT(*) AS count FROM album_overrides')
     .get();
+  const nonMusic = db
+    .prepare(
+      'SELECT COUNT(*) AS plays, COUNT(DISTINCT artist_norm) AS artists FROM scrobbles WHERE is_non_music = 1'
+    )
+    .get();
 
   return {
     dataset: dataset
@@ -73,6 +78,8 @@ export function getMeta(db) {
     years,
     months,
     overrideCount: overrideCount || 0,
+    nonMusicPlays: nonMusic?.plays || 0,
+    nonMusicArtists: nonMusic?.artists || 0,
   };
 }
 

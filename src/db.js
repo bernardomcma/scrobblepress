@@ -67,6 +67,14 @@ export function openDatabase(dbPath) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS artist_rules (
+      artist_norm TEXT PRIMARY KEY,
+      artist TEXT NOT NULL,
+      action TEXT NOT NULL CHECK (action IN ('block', 'allow')),
+      reason TEXT NOT NULL DEFAULT 'manual',
+      created_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_scrobbles_uts ON scrobbles(uts);
     CREATE INDEX IF NOT EXISTS idx_scrobbles_day ON scrobbles(day);
     CREATE INDEX IF NOT EXISTS idx_scrobbles_month ON scrobbles(month);
@@ -82,8 +90,189 @@ export function openDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_scrobbles_dedupe ON scrobbles(uts, artist_norm, track_norm);
   `);
 
+  const cols = db.prepare('PRAGMA table_info(scrobbles)').all().map((c) => c.name);
+  if (!cols.includes('is_non_music')) {
+    db.exec('ALTER TABLE scrobbles ADD COLUMN is_non_music INTEGER DEFAULT 0;');
+  }
+  if (!cols.includes('non_music_reason')) {
+    db.exec("ALTER TABLE scrobbles ADD COLUMN non_music_reason TEXT DEFAULT '';");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_scrobbles_non_music ON scrobbles(is_non_music);');
+
   seedOverrides(db);
+
+  const rulesVersion = getSetting(db, 'non_music_rules_version', '');
+  if (rulesVersion !== NON_MUSIC_RULES_VERSION) {
+    recomputeNonMusicFlags(db);
+    setSetting(db, 'non_music_rules_version', NON_MUSIC_RULES_VERSION);
+  }
+
   return db;
+}
+
+const NON_MUSIC_RULES_VERSION = '1';
+const AD_RE = /\b(advertisement|sponsored|anuncio)\b/i;
+const YT_KW_RE =
+  /\b(podcast|cortes|react|reaction|gameplay|hardware|investidor|financas|vlog|tutorial|unboxing|review|entrevista|ao vivo|gamer|ciencia|noticias|talk flow|flow)\b/i;
+const YT_FORMAT_RE = /\[oficial\]|\(oficial\)|\|| l |\?/i;
+const MUSIC_COLLAB_RE = /\b(feat\.?|ft\.?|vs\.?|x)\b|,|&| - topic$| - tema$|vevo$/i;
+
+function classifyAutoNonMusic(row) {
+  const artist = String(row.artist || '').trim();
+  const artistNorm = String(row.artist_norm || '');
+  const total = Number(row.total || 0);
+  if (!artist || !artistNorm || total <= 0) return '';
+
+  if (AD_RE.test(artistNorm)) return 'anuncio';
+
+  const noAlbumRatio = Number(row.no_album || 0) / total;
+  const withMbid = Number(row.with_mbid || 0);
+  if (withMbid > 0 || noAlbumRatio < 0.85) return '';
+
+  const uniqRatio = Number(row.uniq_tracks || 0) / total;
+  const words = artist.split(/\s+/).length;
+
+  if (YT_KW_RE.test(artistNorm)) return 'canal-youtube';
+  if (YT_FORMAT_RE.test(artist)) return 'formato-youtube';
+  if (words >= 5 && artist.length >= 32 && !MUSIC_COLLAB_RE.test(artist)) {
+    return 'titulo-video';
+  }
+  if (total >= 8 && uniqRatio >= 0.65 && !MUSIC_COLLAB_RE.test(artist)) {
+    return 'padrao-videos';
+  }
+  return '';
+}
+
+export function recomputeNonMusicFlags(db) {
+  const manualRules = new Map(
+    db
+      .prepare('SELECT artist_norm, action FROM artist_rules')
+      .all()
+      .map((r) => [r.artist_norm, r.action])
+  );
+
+  const stats = db
+    .prepare(`
+      SELECT
+        artist_norm,
+        MAX(artist) AS artist,
+        COUNT(*) AS total,
+        SUM(CASE WHEN album = '' THEN 1 ELSE 0 END) AS no_album,
+        SUM(CASE WHEN artist_mbid != '' OR album_mbid != '' OR track_mbid != '' THEN 1 ELSE 0 END) AS with_mbid,
+        COUNT(DISTINCT track_norm) AS uniq_tracks
+      FROM scrobbles
+      WHERE artist_norm != ''
+      GROUP BY artist_norm
+    `)
+    .all();
+
+  const flagged = [];
+  for (const row of stats) {
+    const manual = manualRules.get(row.artist_norm);
+    if (manual === 'allow') continue;
+    if (manual === 'block') {
+      flagged.push({ artistNorm: row.artist_norm, reason: 'manual' });
+      continue;
+    }
+    const reason = classifyAutoNonMusic(row);
+    if (reason) {
+      flagged.push({ artistNorm: row.artist_norm, reason });
+    }
+  }
+
+  const updateStmt = db.prepare(
+    'UPDATE scrobbles SET is_non_music = 1, non_music_reason = ? WHERE artist_norm = ?'
+  );
+
+  db.exec('BEGIN');
+  try {
+    db.exec("UPDATE scrobbles SET is_non_music = 0, non_music_reason = '' WHERE is_non_music != 0;");
+    for (const item of flagged) {
+      updateStmt.run(item.reason, item.artistNorm);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return flagged.length;
+}
+
+export function setArtistRule(db, { artist, action }) {
+  const cleanArtist = String(artist || '').trim();
+  const artistNorm = normalizeText(cleanArtist);
+  if (!artistNorm || !['block', 'allow'].includes(action)) {
+    throw new Error('Informe um artista válido e uma ação ("block" ou "allow").');
+  }
+
+  db.prepare(`
+    INSERT INTO artist_rules (artist_norm, artist, action, reason, created_at)
+    VALUES (?, ?, ?, 'manual', ?)
+    ON CONFLICT(artist_norm) DO UPDATE SET
+      artist = excluded.artist,
+      action = excluded.action,
+      reason = 'manual',
+      created_at = excluded.created_at
+  `).run(artistNorm, cleanArtist, action, new Date().toISOString());
+
+  recomputeNonMusicFlags(db);
+  return getNonMusicSummary(db);
+}
+
+export function deleteArtistRule(db, artistNorm) {
+  const norm = normalizeText(artistNorm);
+  if (!norm) {
+    throw new Error('Artista inválido.');
+  }
+  db.prepare('DELETE FROM artist_rules WHERE artist_norm = ?').run(norm);
+  recomputeNonMusicFlags(db);
+  return getNonMusicSummary(db);
+}
+
+export function getNonMusicSummary(db) {
+  const totals = db
+    .prepare(`
+      SELECT
+        COUNT(*) AS hiddenPlays,
+        COUNT(DISTINCT artist_norm) AS hiddenArtists
+      FROM scrobbles
+      WHERE is_non_music = 1
+    `)
+    .get();
+
+  const hidden = db
+    .prepare(`
+      SELECT
+        artist_norm AS artistNorm,
+        MAX(artist) AS artist,
+        COUNT(*) AS plays,
+        MAX(non_music_reason) AS reason
+      FROM scrobbles
+      WHERE is_non_music = 1 AND artist_norm != ''
+      GROUP BY artist_norm
+      ORDER BY plays DESC, artist ASC
+      LIMIT 120
+    `)
+    .all()
+    .map((r) => ({ ...r }));
+
+  const allowed = db
+    .prepare(`
+      SELECT artist_norm AS artistNorm, artist, created_at AS createdAt
+      FROM artist_rules
+      WHERE action = 'allow'
+      ORDER BY created_at DESC
+    `)
+    .all()
+    .map((r) => ({ ...r }));
+
+  return {
+    hiddenPlays: totals?.hiddenPlays || 0,
+    hiddenArtists: totals?.hiddenArtists || 0,
+    hidden,
+    allowed,
+  };
 }
 
 export function getSetting(db, key, fallback = '') {
@@ -188,6 +377,7 @@ export function applyOverrides(db) {
     throw err;
   }
 
+  recomputeNonMusicFlags(db);
   return inferredCount;
 }
 
@@ -267,6 +457,7 @@ export function importCSV(db, { filename, content, fileSize = 0, fileMtime = 0 }
     throw err;
   }
 
+  recomputeNonMusicFlags(db);
   return {
     filename,
     totalRows,
@@ -372,6 +563,7 @@ export function insertApiScrobbles(db, tracks, { replaceAll = false, username = 
     `).run(label, Date.now(), new Date().toISOString(), totals.totalRows, totals.inferredAlbums);
 
     db.exec('COMMIT');
+    recomputeNonMusicFlags(db);
     return {
       inserted,
       skipped,
@@ -507,6 +699,10 @@ export function buildWhereClause(params = {}) {
       clauses.push('dow = ?');
       values.push(dowNum);
     }
+  }
+
+  if (params.musicOnly === '1' || params.musicOnly === true) {
+    clauses.push('is_non_music = 0');
   }
 
   const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';

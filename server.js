@@ -8,6 +8,9 @@ import {
   importCSV,
   loadOverrides,
   applyOverrides,
+  getNonMusicSummary,
+  setArtistRule,
+  deleteArtistRule,
 } from './src/db.js';
 import { normalizeText, formatCSV } from './src/csv.js';
 import { createSyncManager } from './src/lastfm.js';
@@ -115,6 +118,7 @@ function extractFilters(searchParams) {
     track: searchParams.get('track') || '',
     hour: searchParams.get('hour') || '',
     dow: searchParams.get('dow') || '',
+    musicOnly: searchParams.get('musicOnly') ?? '1',
   };
 }
 
@@ -355,6 +359,30 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && pathname === '/api/overrides') {
       sendJson(res, 200, { overrides: loadOverrides(db) });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/music-filter') {
+      sendJson(res, 200, getNonMusicSummary(db));
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/music-filter/rule') {
+      const rawBody = await readBody(req, 1024 * 1024);
+      const body = JSON.parse(rawBody || '{}');
+      const summary = setArtistRule(db, {
+        artist: body.artist,
+        action: body.action,
+      });
+      sendJson(res, 200, { ok: true, ...summary });
+      return;
+    }
+
+    const musicRuleMatch = pathname.match(/^\/api\/music-filter\/rule\/(.+)$/);
+    if (req.method === 'DELETE' && musicRuleMatch) {
+      const artistNorm = decodeURIComponent(musicRuleMatch[1]);
+      const summary = deleteArtistRule(db, artistNorm);
+      sendJson(res, 200, { ok: true, ...summary });
       return;
     }
 

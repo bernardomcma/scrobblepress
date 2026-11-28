@@ -661,6 +661,7 @@ export function initReplayCard({ api, showToast, getState }) {
 
     const params = new URLSearchParams();
     const appState = getState();
+    params.set('musicOnly', appState.musicOnly ? '1' : '0');
     if (localState.scope === 'month' && localState.month) {
       params.set('month', localState.month);
     } else if (localState.scope === 'year' && localState.year) {

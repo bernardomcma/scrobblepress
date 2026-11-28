@@ -40,6 +40,7 @@ const state = {
   track: '',
   hour: '',
   dow: '',
+  musicOnly: true,
   granularity: 'auto',
   limit: 10,
   heatmapYear: '',
@@ -67,6 +68,9 @@ function readUrlState() {
       state[key] = params.get(key) || '';
     }
   }
+  if (params.get('musicOnly') === '0') {
+    state.musicOnly = false;
+  }
   if (!['overview', 'habits', 'insights', 'history'].includes(state.tab)) {
     state.tab = 'overview';
   }
@@ -75,6 +79,7 @@ function readUrlState() {
 function writeUrlState() {
   const params = new URLSearchParams();
   if (state.tab !== 'overview') params.set('tab', state.tab);
+  if (!state.musicOnly) params.set('musicOnly', '0');
   for (const key of ['q', 'from', 'to', 'year', 'artist', 'album', 'track', 'hour', 'dow']) {
     if (state[key] !== '' && state[key] !== null && state[key] !== undefined) {
       params.set(key, String(state[key]));
@@ -87,6 +92,7 @@ function writeUrlState() {
 
 function buildFilterQuery(extra = {}) {
   const params = new URLSearchParams();
+  params.set('musicOnly', state.musicOnly ? '1' : '0');
   for (const key of ['q', 'from', 'to', 'year', 'artist', 'album', 'track', 'hour', 'dow']) {
     if (state[key] !== '' && state[key] !== null && state[key] !== undefined) {
       params.set(key, String(state[key]));
@@ -154,6 +160,8 @@ function syncFilterControls() {
     btn.classList.toggle('active', String(state.year) === btn.dataset.year);
   });
 
+  $('music-only-toggle').classList.toggle('active', Boolean(state.musicOnly));
+
   const chips = [];
   if (state.artist) chips.push({ key: 'artist', label: `Artista: ${state.artist}` });
   if (state.album) chips.push({ key: 'album', label: `Álbum: ${state.album}` });
@@ -186,6 +194,7 @@ function renderMeta(meta) {
   }
   $('empty-onboarding').hidden = (meta.totalPlays || 0) > 0;
   $('overrides-count').textContent = fmtInt(meta.overrideCount);
+  $('non-music-count').textContent = fmtInt(meta.nonMusicArtists || 0);
 
   $('year-presets').innerHTML = (meta.years || [])
     .map(
@@ -626,6 +635,7 @@ async function openEntityDrawer(type, name, artistHint = '') {
   const labels = { artist: 'Artista', album: 'Álbum', track: 'Faixa' };
   $('drawer-kicker').textContent = labels[type] || 'Detalhes';
   $('drawer-title').textContent = name;
+  $('drawer-ignore-btn').hidden = type !== 'artist';
   const drawerArt = $('drawer-art');
   drawerArt.hidden = true;
   drawerArt.style.backgroundImage = '';
@@ -747,6 +757,68 @@ async function openOverridesModal() {
 
 function closeOverridesModal() {
   $('modal-backdrop').hidden = true;
+}
+
+const REASON_LABELS = {
+  'canal-youtube': 'Canal YouTube',
+  'formato-youtube': 'Formato YouTube',
+  'titulo-video': 'Título de vídeo',
+  'padrao-videos': 'Padrão de vídeos',
+  anuncio: 'Anúncio',
+  manual: 'Manual',
+};
+
+function renderMusicFilterModal(summary) {
+  $('non-music-count').textContent = fmtInt(summary.hiddenArtists || 0);
+  $('music-filter-summary').textContent = `${fmtInt(summary.hiddenArtists || 0)} canais/vídeos ocultados (${fmtInt(summary.hiddenPlays || 0)} audições) quando o modo "Só música" está ativo.`;
+
+  const allowedSection = $('music-filter-allowed-section');
+  const allowedList = summary.allowed || [];
+  allowedSection.hidden = allowedList.length === 0;
+  $('music-filter-allowed-list').innerHTML = allowedList
+    .map(
+      (item) => `
+      <div class="music-filter-row">
+        <div class="music-filter-row-main">
+          <strong>${esc(item.artist)}</strong>
+        </div>
+        <button class="btn btn-ghost replay-mini-btn" type="button" data-del-music-rule="${esc(item.artistNorm)}">Voltar ao auto</button>
+      </div>`
+    )
+    .join('');
+
+  const hiddenList = summary.hidden || [];
+  $('music-filter-hidden-list').innerHTML = hiddenList.length
+    ? hiddenList
+        .map(
+          (item) => `
+          <div class="music-filter-row">
+            <div class="music-filter-row-main">
+              <strong title="${esc(item.artist)}">${esc(item.artist)}</strong>
+              <span class="music-filter-row-meta">
+                <span>${fmtInt(item.plays)} plays</span>
+                <span class="reason-badge">${esc(REASON_LABELS[item.reason] || item.reason)}</span>
+              </span>
+            </div>
+            <button class="btn btn-ghost replay-mini-btn" type="button" data-allow-artist="${esc(item.artist)}">É música</button>
+          </div>`
+        )
+        .join('')
+    : '<div class="empty">Nenhum canal ou vídeo ocultado.</div>';
+}
+
+async function openMusicFilterModal() {
+  $('music-filter-modal-backdrop').hidden = false;
+  try {
+    const summary = await api('/api/music-filter');
+    renderMusicFilterModal(summary);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function closeMusicFilterModal() {
+  $('music-filter-modal-backdrop').hidden = true;
 }
 
 function renderNowPlaying(nowPlaying) {
@@ -1155,6 +1227,98 @@ function bindEvents() {
     refreshActiveView();
   });
 
+  $('drawer-ignore-btn').addEventListener('click', async () => {
+    if (!state.drawer || state.drawer.type !== 'artist') return;
+    const artist = state.drawer.name;
+    try {
+      await api('/api/music-filter/rule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artist, action: 'block' }),
+      });
+      if (state.artist === artist) state.artist = '';
+      closeDrawer();
+      const meta = await api('/api/meta');
+      renderMeta(meta);
+      await refreshActiveView();
+      showToast(`"${artist}" ocultado das estatísticas.`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  $('music-only-toggle').addEventListener('click', () => {
+    state.musicOnly = !state.musicOnly;
+    state.page = 1;
+    refreshActiveView();
+    showToast(state.musicOnly ? 'Modo Só música ativado.' : 'Exibindo tudo (incluindo vídeos/canais).');
+  });
+
+  $('music-filter-btn').addEventListener('click', openMusicFilterModal);
+  $('music-filter-close').addEventListener('click', closeMusicFilterModal);
+  $('music-filter-modal-backdrop').addEventListener('click', (e) => {
+    if (e.target === $('music-filter-modal-backdrop')) closeMusicFilterModal();
+  });
+
+  $('music-filter-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const artist = $('music-filter-input').value.trim();
+    if (!artist) return;
+    try {
+      const summary = await api('/api/music-filter/rule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artist, action: 'block' }),
+      });
+      $('music-filter-input').value = '';
+      renderMusicFilterModal(summary);
+      const meta = await api('/api/meta');
+      renderMeta(meta);
+      await refreshActiveView();
+      showToast(`"${artist}" adicionado à lista de ignorados.`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  $('music-filter-hidden-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-allow-artist]');
+    if (!btn) return;
+    const artist = btn.dataset.allowArtist;
+    try {
+      const summary = await api('/api/music-filter/rule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artist, action: 'allow' }),
+      });
+      renderMusicFilterModal(summary);
+      const meta = await api('/api/meta');
+      renderMeta(meta);
+      await refreshActiveView();
+      showToast(`"${artist}" restaurado como música.`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  $('music-filter-allowed-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-del-music-rule]');
+    if (!btn) return;
+    try {
+      const summary = await api(
+        `/api/music-filter/rule/${encodeURIComponent(btn.dataset.delMusicRule)}`,
+        { method: 'DELETE' }
+      );
+      renderMusicFilterModal(summary);
+      const meta = await api('/api/meta');
+      renderMeta(meta);
+      await refreshActiveView();
+      showToast('Regra removida e filtro recalculado.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
   $('overrides-btn').addEventListener('click', openOverridesModal);
   $('replay-card-btn').addEventListener('click', () => replayCard?.open());
   $('modal-close').addEventListener('click', closeOverridesModal);
@@ -1297,6 +1461,7 @@ function bindEvents() {
       closeDrawer();
       closeOverridesModal();
       closeLastfmModal();
+      closeMusicFilterModal();
       replayCard?.close();
       if (typing) document.activeElement.blur();
     } else if (!typing && state.tab === 'history') {
